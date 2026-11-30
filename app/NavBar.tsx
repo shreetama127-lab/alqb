@@ -2,16 +2,55 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/app/lib/supabase";
+import { PLANS } from "@/app/lib/plans";
+import { accessiblePlanIds } from "@/app/lib/access";
 import AuthButton from "./AuthButton";
 
 export default function NavBar() {
   const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [studyHref, setStudyHref] = useState("/dashboard");
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => setLoggedIn(!!data.user));
+    async function resolveStudy() {
+      const { data } = await supabase.auth.getUser();
+      const user = data.user;
+      setLoggedIn(!!user);
+      if (!user) return;
+
+      // Work out which biology banks this user can actually study
+      const { data: subs } = await supabase
+        .from("subscriptions")
+        .select("plan_id, expires_at")
+        .eq("user_id", user.id)
+        .eq("status", "active");
+      const now = Date.now();
+      const owned = (subs || [])
+        .filter((s) => !s.expires_at || new Date(s.expires_at).getTime() > now)
+        .map((s) => s.plan_id);
+      const accessible = accessiblePlanIds({
+        email: user.email,
+        createdAt: user.created_at,
+        ownedPlanIds: owned,
+      });
+
+      const studyBoards = Array.from(
+        new Set(
+          PLANS.filter((p) => p.live && p.subject === "Biology" && accessible.includes(p.id)).map(
+            (p) => p.variant
+          )
+        )
+      );
+
+      if (studyBoards.length === 1) setStudyHref(`/study?board=${encodeURIComponent(studyBoards[0])}`);
+      else if (studyBoards.length > 1) setStudyHref("/dashboard");
+      else setStudyHref("/subscriptions");
+    }
+
+    resolveStudy();
     const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
       setLoggedIn(!!session?.user);
+      if (session?.user) resolveStudy();
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -21,7 +60,7 @@ export default function NavBar() {
 
   const loggedInLinks = (
     <>
-      <Link href="/study" className={linkClass} onClick={() => setMenuOpen(false)}>Study</Link>
+      <Link href={studyHref} className={linkClass} onClick={() => setMenuOpen(false)}>Study</Link>
       <Link href="/dashboard" className={linkClass} onClick={() => setMenuOpen(false)}>Progress</Link>
       <Link href="/flashcards" className={linkClass} onClick={() => setMenuOpen(false)}>Flashcards</Link>
       <Link href="/tutorials" className={linkClass} onClick={() => setMenuOpen(false)}>Tutorials</Link>
