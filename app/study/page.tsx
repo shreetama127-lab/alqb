@@ -129,6 +129,7 @@ export default function StudyPage() {
     if (r.spec_code && !specByTopic[t]) specByTopic[t] = r.spec_code;
   });
   function labelFor(topic: string) {
+    if (topic === "Keywords") return "📖 Keywords";
     return specByTopic[topic] ? `${specByTopic[topic]} ${topic}` : topic;
   }
 
@@ -148,6 +149,8 @@ export default function StudyPage() {
     let topics = Object.values(byModule[m]);
     if (weakestFirst) topics = [...topics].sort((a, b) => (a.pct ?? 999) - (b.pct ?? 999));
     else topics = [...topics].sort((a, b) => a.label.localeCompare(b.label));
+    // Always surface the Keywords section at the top of each module
+    topics = [...topics].sort((a, b) => (b.topic === "Keywords" ? 1 : 0) - (a.topic === "Keywords" ? 1 : 0));
     groups.push({
       module: m,
       title: moduleTitle(board, m),
